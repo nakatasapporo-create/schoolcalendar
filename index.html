@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>見通しカレンダー Ver.4.3 (音声読み上げ完全対応)</title>
+  <title>見通しカレンダー Ver.4.4 (長押しガード搭載版)</title>
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- FontAwesome for standard UI icons -->
@@ -59,6 +59,24 @@
       background-color: #fef3c7 !important;
       border: 2px dashed #f59e0b !important;
     }
+
+    /* 長押しゲージアニメーション */
+    .progress-circle {
+      transition: stroke-dashoffset 0.1s linear;
+    }
+    
+    /* ボタン長押し中のブルブル揺れる演出 */
+    @keyframes hold-shake {
+      0% { transform: scale(0.98) rotate(0deg); }
+      25% { transform: scale(0.98) rotate(-1deg); }
+      75% { transform: scale(0.98) rotate(1deg); }
+      100% { transform: scale(0.98) rotate(0deg); }
+    }
+    .holding-active {
+      animation: hold-shake 0.15s infinite;
+      background-color: #fee2e2 !important;
+      border-color: #f87171 !important;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col pb-12">
@@ -75,13 +93,26 @@
       <div class="text-4xl">🗓️</div>
       <div>
         <h1 class="text-2xl font-bold text-gray-800">みとおしカレンダー</h1>
-        <p class="text-xs text-gray-500">きょうの よていが すぐわかるよ (タッチおしゃべり対応)</p>
+        <p class="text-xs text-gray-500">きょうの よていが すぐわかるよ </p>
       </div>
     </div>
     <div class="flex gap-2">
-      <button onclick="openTeacherAuth()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2 px-3 rounded-xl flex items-center gap-2 border border-gray-300 transition-colors">
-        <i class="fa-solid fa-user-gear"></i>
-        <span class="hidden sm:inline">せんせいモード</span>
+      <!-- 長押し対応ボタン（SVGによる円形プログレスバーを内包） -->
+      <button id="teacher-lock-btn"
+              class="relative bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 px-4 rounded-2xl flex items-center gap-2 border border-gray-300 transition-all active:scale-95 overflow-hidden select-none"
+              style="-webkit-user-select: none; -webkit-touch-callout: none;">
+        <!-- 円形インジケータ -->
+        <div class="relative w-7 h-7 flex items-center justify-center shrink-0">
+          <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+            <path class="text-gray-200" stroke-width="4" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            <path id="hold-progress-arc" class="progress-circle text-orange-500" stroke-width="4" stroke-dasharray="100, 100" stroke-dashoffset="100" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+          </svg>
+          <div class="absolute text-[10px] text-gray-500 font-bold"><i class="fa-solid fa-lock"></i></div>
+        </div>
+        <div class="text-left leading-tight pr-1">
+          <span class="block text-xs text-gray-400 font-bold">ぎゅーっとおしてね</span>
+          <span class="text-sm font-bold text-gray-700">せんせいモード</span>
+        </div>
       </button>
     </div>
   </header>
@@ -267,7 +298,7 @@
     // ==================== 定数・初期設定 ====================
     const PASS = "1234"; 
     let currentPinInput = ""; 
-    let hasVoiceUnlocked = false; // 音声起動状態フラグ
+    let hasVoiceUnlocked = false; 
 
     // コピー対象となる項目の一時保存用（クリップボード状態）
     let copiedItemBuffer = null;
@@ -398,6 +429,7 @@
       
       updateTodayHeader();
       renderCalendar();
+      setupTeacherHoldButton(); // ★長押しボタンのバインド
     };
 
     function updateTodayHeader() {
@@ -426,45 +458,108 @@
       }
     }
 
+    // ==================== 先生ボタン【長押し】専用スクリプト ====================
+    function setupTeacherHoldButton() {
+      const btn = document.getElementById("teacher-lock-btn");
+      const progressArc = document.getElementById("hold-progress-arc");
+      
+      let holdTimer = null;
+      let progressVal = 100; // SVGの offset (100 = 0%, 0 = 100%)
+      const totalHoldTime = 1500; // 1.5秒（1500ミリ秒）長押しでアンロック
+      const intervalTick = 50; // 50msごとにゲージ更新
+      const step = (intervalTick / totalHoldTime) * 100;
+
+      // ホールド（長押し）開始
+      function startHold(e) {
+        e.preventDefault();
+        unlockVoiceAudio(); // 読み上げ用の音声トリガー
+        
+        // すでにタイマーがあれば一旦クリア
+        if (holdTimer) clearInterval(holdTimer);
+
+        progressVal = 100;
+        progressArc.setAttribute("stroke-dashoffset", progressVal);
+        btn.classList.add("holding-active"); // ブルブルアニメーション開始
+        
+        holdTimer = setInterval(() => {
+          progressVal -= step;
+          if (progressVal <= 0) {
+            // 長押し成功！
+            progressVal = 0;
+            progressArc.setAttribute("stroke-dashoffset", progressVal);
+            clearInterval(holdTimer);
+            holdTimer = null;
+            
+            // 成功時の演出（ピピッと音＆バイブレーション）
+            if ('vibrate' in navigator) navigator.vibrate(100);
+            speakText("せんせいモード、ひらきます！");
+            
+            // 押し終えた後のクリーンアップ後に起動
+            resetHoldState();
+            openTeacherAuth();
+          } else {
+            progressArc.setAttribute("stroke-dashoffset", progressVal);
+          }
+        }, intervalTick);
+      }
+
+      // ホールド中止
+      function cancelHold() {
+        if (holdTimer) {
+          clearInterval(holdTimer);
+          holdTimer = null;
+        }
+        resetHoldState();
+      }
+
+      function resetHoldState() {
+        btn.classList.remove("holding-active");
+        progressVal = 100;
+        progressArc.setAttribute("stroke-dashoffset", progressVal);
+      }
+
+      // PC・スマホ共通イベントバインド
+      btn.addEventListener("mousedown", startHold);
+      btn.addEventListener("touchstart", startHold, { passive: false });
+      
+      btn.addEventListener("mouseup", cancelHold);
+      btn.addEventListener("mouseleave", cancelHold);
+      btn.addEventListener("touchend", cancelHold);
+      btn.addEventListener("touchcancel", cancelHold);
+    }
+
     // ==================== 音声合成 ＆ モバイルアンロック機能 ====================
-    
-    // タブレットなどのブラウザにおける音声合成制限を解除するための関数
     function unlockVoiceAudio() {
       if (hasVoiceUnlocked) return;
       
       if ('speechSynthesis' in window) {
-        // 空白テキストを一瞬だけサイレント再生してブラウザのスピーカーを「起動」させる
         const silentUtterance = new SpeechSynthesisUtterance("");
-        silentUtterance.volume = 0; // 無音
+        silentUtterance.volume = 0; 
         window.speechSynthesis.speak(silentUtterance);
         
         hasVoiceUnlocked = true;
         
-        // アンロック完了バナーを隠す
         const banner = document.getElementById("voice-unlock-banner");
         if (banner) {
           banner.style.opacity = "0";
           setTimeout(() => banner.style.display = "none", 300);
         }
         
-        // 児童へ最初の挨拶
         setTimeout(() => {
           speakText("みとおしカレンダーへ ようこそ！よていをタッチしてね！");
         }, 300);
       }
     }
 
-    // 聞き取りやすくチューニングされた優しい日本語音声合成
     function speakText(text) {
       if ('speechSynthesis' in window) {
-        // 再生中の音声を一度クリア（遅延詰まりを防止）
         window.speechSynthesis.cancel();
         
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'ja-JP';
-        utterance.rate = 0.85; // ★少しゆっくり：言葉を1音ずつはっきり聞き取りやすく
-        utterance.pitch = 1.35; // ★少し高め：児童が親しみやすい明るいハキハキしたトーン
-        utterance.volume = 1.0;  // 音量は最大
+        utterance.rate = 0.85; 
+        utterance.pitch = 1.35; 
+        utterance.volume = 1.0;  
         
         window.speechSynthesis.speak(utterance);
       }
@@ -532,9 +627,8 @@
       });
     }
 
-    // ==================== 児童操作（タッチ読み上げ連動） ====================
+    // ==================== 児童操作 ====================
     function toggleItemDone(dayKey, index, title) {
-      // タッチされたらブラウザ制限を一度だけ自動でアンロック試行
       unlockVoiceAudio();
 
       const item = appData.schedule[dayKey][index];
@@ -542,12 +636,9 @@
       saveToStorage();
       renderCalendar();
 
-      // ★ タッチされた時の読み上げ演出
       if (item.done) {
-        // 「できた！」の達成感を促すハッピーな読み上げ
         speakText(`${title}、おわりました！よくがんばったね！`);
       } else {
-        // もう一度やる、または選択した時の言葉
         speakText(`もういっかい、${title}！がんばろう！`);
       }
     }
