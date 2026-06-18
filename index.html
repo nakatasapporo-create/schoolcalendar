@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>見通しカレンダー Ver.4.3 (音声読み上げ完全対応)</title>
+  <!-- Tailwind CSS (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome for standard UI icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      background-color: #f0f4f8;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    /* おわった項目の視覚効果 */
+    .done-item {
+      opacity: 0.3;
+      background-color: #e2e8f0 !important;
+      position: relative;
+    }
+    .done-item::after {
+      content: '✓ おわり';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-10deg);
+      background-color: #ef4444;
+      color: white;
+      font-weight: bold;
+      padding: 6px 16px;
+      border-radius: 9999px;
+      font-size: 1.2rem;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+      z-index: 10;
+    }
+    /* 曜日ごとのカラーテーマ */
+    .day-mon { border-top: 8px solid #f87171; } /* 赤 */
+    .day-tue { border-top: 8px solid #fb923c; } /* 橙 */
+    .day-wed { border-top: 8px solid #fbbf24; } /* 黄 */
+    .day-thu { border-top: 8px solid #4ade80; } /* 緑 */
+    .day-fri { border-top: 8px solid #60a5fa; } /* 青 */
+    
+    /* 今日の曜日の強調 */
+    .today-active {
+      outline: 5px solid #f97316;
+      outline-offset: 2px;
+    }
+
+    /* ドラッグ操作時のスタイル */
+    .dragging {
+      opacity: 0.5;
+      border: 2px dashed #f97316 !important;
+      background-color: #fffbeb !important;
+    }
+    .drag-over-zone {
+      background-color: #fef3c7 !important;
+      border: 2px dashed #f59e0b !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-12">
+
+  <!-- 初回音声アクティベート誘導バナー（タブレット用） -->
+  <div id="voice-unlock-banner" class="bg-amber-500 text-white text-center py-2 px-4 font-bold text-sm shadow-md flex justify-between items-center transition-all duration-300">
+    <span>🔊 さいしょに、ここの画面をどこでもいいのでポンとタッチしてね！声がでるようになります。</span>
+    <button onclick="unlockVoiceAudio()" class="bg-white text-amber-600 rounded-lg px-3 py-1 text-xs">OK</button>
+  </div>
+
+  <!-- ヘッダー -->
+  <header class="bg-white shadow-md px-4 py-3 sticky top-0 z-30 flex justify-between items-center">
+    <div class="flex items-center gap-3">
+      <div class="text-4xl">🗓️</div>
+      <div>
+        <h1 class="text-2xl font-bold text-gray-800">みとおしカレンダー</h1>
+        <p class="text-xs text-gray-500">きょうの よていが すぐわかるよ (タッチおしゃべり対応)</p>
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="openTeacherAuth()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2 px-3 rounded-xl flex items-center gap-2 border border-gray-300 transition-colors">
+        <i class="fa-solid fa-user-gear"></i>
+        <span class="hidden sm:inline">せんせいモード</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインエリア -->
+  <main class="flex-grow p-4 max-w-7xl mx-auto w-full">
+    
+    <!-- 今日は何日？何曜日？ -->
+    <div class="bg-gradient-to-r from-teal-500 to-emerald-500 text-white rounded-2xl p-4 mb-6 shadow-lg flex flex-wrap justify-between items-center gap-4">
+      <div class="flex items-center gap-4">
+        <div class="bg-white text-emerald-600 rounded-2xl p-3 font-bold text-center min-w-[70px] shadow-inner">
+          <div class="text-xs">きょう</div>
+          <div id="today-day-label" class="text-3xl">-</div>
+        </div>
+        <div>
+          <h2 id="today-date-text" class="text-xl font-bold">2026ねん --がつ --にち</h2>
+          <p class="text-sm text-emerald-100 mt-0.5">カードをぽちっと おすと、こえで おしえてくれるよ！</p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="resetAllDone()" class="bg-white/20 hover:bg-white/30 text-white font-bold py-2 px-4 rounded-xl text-sm transition-all flex items-center gap-1">
+          <i class="fa-solid fa-rotate-left"></i>
+          <span>ぜんぶ「おわり」をやりなおす</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1週間のカレンダー表示 -->
+    <div id="week-container" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+      <!-- ここに動的に各曜日のカードが入ります -->
+    </div>
+  </main>
+
+  <!-- ==================== モーダル・各種ダイアログ ==================== -->
+
+  <!-- 1. 先生モード：認証用テンキーダイアログ -->
+  <div id="auth-modal" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full">
+      <div class="text-center mb-4">
+        <span class="text-4xl">🔐</span>
+        <h3 class="text-lg font-bold text-gray-800 mt-2">パスコード をいれてね</h3>
+        <p class="text-xs text-gray-500">（おとなのひとが 操作してください）</p>
+      </div>
+      
+      <!-- 入力インジケータ -->
+      <div class="flex justify-center gap-3 mb-6">
+        <span id="pin-1" class="w-4 h-4 rounded-full bg-gray-200 border-2 border-gray-400"></span>
+        <span id="pin-2" class="w-4 h-4 rounded-full bg-gray-200 border-2 border-gray-400"></span>
+        <span id="pin-3" class="w-4 h-4 rounded-full bg-gray-200 border-2 border-gray-400"></span>
+        <span id="pin-4" class="w-4 h-4 rounded-full bg-gray-200 border-2 border-gray-400"></span>
+      </div>
+
+      <!-- テンキー本体 -->
+      <div class="grid grid-cols-3 gap-3 mb-4">
+        <button onclick="pressKey('1')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">1</button>
+        <button onclick="pressKey('2')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">2</button>
+        <button onclick="pressKey('3')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">3</button>
+        <button onclick="pressKey('4')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">4</button>
+        <button onclick="pressKey('5')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">5</button>
+        <button onclick="pressKey('6')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">6</button>
+        <button onclick="pressKey('7')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">7</button>
+        <button onclick="pressKey('8')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">8</button>
+        <button onclick="pressKey('9')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">9</button>
+        <button onclick="clearKeys()" class="bg-red-50 hover:bg-red-100 text-red-600 font-bold py-3 rounded-xl">けす</button>
+        <button onclick="pressKey('0')" class="bg-gray-100 hover:bg-gray-200 font-bold text-xl py-3 rounded-xl">0</button>
+        <button onclick="closeTeacherAuth()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-3 rounded-xl">とじる</button>
+      </div>
+      <div id="auth-error-msg" class="text-red-500 text-sm text-center font-bold hidden">パスコードが ちがいます</div>
+    </div>
+  </div>
+
+  <!-- 2. 先生モード：メイン編集画面 -->
+  <div id="teacher-modal" class="fixed inset-0 bg-black/60 z-40 flex items-center justify-center p-4 hidden overflow-y-auto">
+    <div class="bg-white rounded-3xl shadow-2xl p-6 max-w-4xl w-full my-8 max-h-[90vh] flex flex-col">
+      <div class="flex justify-between items-center border-b pb-4 mb-4">
+        <div>
+          <h2 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+            <span>⚙️ 週間予定のへんしゅう</span>
+          </h2>
+          <p class="text-xs text-gray-500">
+            コピー機能で時間割がすぐ作れます。並び替えは右側の三本線（<i class="fa-solid fa-bars"></i>）をドラッグ＆ドロップして他曜日へも動かせます。
+          </p>
+        </div>
+        <button onclick="closeTeacherMode()" class="text-gray-400 hover:text-gray-600 text-2xl p-2">&times;</button>
+      </div>
+
+      <!-- クリップボード簡易インジケータ ＆ データ管理 -->
+      <div class="bg-orange-50 border border-orange-200 p-3 rounded-2xl mb-4 flex flex-wrap gap-2 justify-between items-center text-sm">
+        <div class="flex items-center gap-2">
+          <span class="bg-orange-500 text-white font-bold text-[10px] px-2 py-0.5 rounded-full">コピー状態</span>
+          <span id="clipboard-status-text" class="text-xs font-bold text-orange-800">なにもコピーされていません</span>
+        </div>
+        <div class="flex flex-wrap gap-1">
+          <button onclick="exportData()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs py-1 px-2.5 rounded-lg flex items-center gap-1">
+            <i class="fa-solid fa-download"></i><span>バックアップ保存</span>
+          </button>
+          <button onclick="document.getElementById('import-input').click()" class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs py-1 px-2.5 rounded-lg flex items-center gap-1">
+            <i class="fa-solid fa-upload"></i><span>バックアップ読込</span>
+          </button>
+          <input type="file" id="import-input" class="hidden" accept=".json" onchange="importData(event)">
+          <button onclick="confirmReset()" class="bg-red-500 hover:bg-red-600 text-white font-bold text-xs py-1 px-2.5 rounded-lg flex items-center gap-1">
+            <i class="fa-solid fa-trash-can"></i><span>初期化</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 曜日別の時間割編集フォーム -->
+      <div id="editor-form-container" class="flex-grow overflow-y-auto pr-2 space-y-6">
+        <!-- JSで各曜日用のフォームを構築 -->
+      </div>
+
+      <!-- 下部ボタン -->
+      <div class="border-t pt-4 mt-4 flex justify-between gap-4 items-center">
+        <p class="text-xs text-emerald-600 font-bold hidden md:block">
+          ※コピーした項目はすべての曜日の「貼り付け」ボタンから追加可能です。
+        </p>
+        <button onclick="saveAndClose()" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-8 rounded-2xl shadow-lg shadow-orange-200 transition-all text-lg flex items-center gap-2">
+          <i class="fa-solid fa-circle-check"></i>
+          <span>保存してとじる</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. シンボル選択ライブラリ -->
+  <div id="library-modal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-xl w-full max-h-[85vh] flex flex-col">
+      <div class="flex justify-between items-center border-b pb-3 mb-3">
+        <div>
+          <h3 class="text-xl font-bold text-gray-800">絵カード（シンボル）をえらぶ</h3>
+          <p id="library-target-title" class="text-xs text-orange-600 font-bold mt-1">月曜日 1つ目の活動</p>
+        </div>
+        <button onclick="closeLibrary()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+      </div>
+
+      <!-- 特設：ドロップス画像ファイルのアップロードエリア -->
+      <div class="mb-4 bg-orange-50 border-2 border-dashed border-orange-200 rounded-xl p-4 text-center">
+        <p class="text-xs font-bold text-orange-700 mb-2">💻 お手持ちの「ドロップス」画像を使う場合</p>
+        <button type="button" onclick="document.getElementById('drops-file-input').click()" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded-lg text-sm inline-flex items-center gap-2 transition-colors">
+          <i class="fa-solid fa-file-image"></i>
+          <span>画像ファイルを選択して登録する</span>
+        </button>
+        <input type="file" id="drops-file-input" class="hidden" accept="image/*" onchange="handleDropsImageSelect(event)">
+        <p class="text-[10px] text-gray-400 mt-1">（大きな画像も、アプリが自動で軽量に縮小・圧縮して保存します）</p>
+      </div>
+
+      <div class="text-center text-xs font-bold text-gray-400 mb-2 border-t pt-2">ー または、内蔵絵文字からえらぶ ー</div>
+
+      <!-- カテゴリー選択用タブ -->
+      <div id="library-tabs" class="flex gap-2 overflow-x-auto pb-2 border-b mb-3">
+        <button onclick="switchCategory('all')" id="tab-all" class="bg-orange-500 text-white text-xs font-bold py-1 px-3 rounded-full shrink-0">すべて</button>
+        <button onclick="switchCategory('subject')" id="tab-subject" class="bg-gray-100 text-gray-700 text-xs font-bold py-1 px-3 rounded-full shrink-0 hover:bg-gray-200">べんきょう</button>
+        <button onclick="switchCategory('life')" id="tab-life" class="bg-gray-100 text-gray-700 text-xs font-bold py-1 px-3 rounded-full shrink-0 hover:bg-gray-200">せいかつ</button>
+        <button onclick="switchCategory('activity')" id="tab-activity" class="bg-gray-100 text-gray-700 text-xs font-bold py-1 px-3 rounded-full shrink-0 hover:bg-gray-200">あそび・そのた</button>
+      </div>
+
+      <!-- グリッド表示 -->
+      <div id="library-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-3 overflow-y-auto p-1 flex-grow">
+        <!-- JSで挿入 -->
+      </div>
+
+      <!-- キャンセルボタン -->
+      <div class="border-t pt-3 mt-3 flex justify-end">
+        <button onclick="closeLibrary()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2 px-4 rounded-xl">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- カスタムダイアログ（alertの代わり） -->
+  <div id="custom-dialog" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl p-6 max-w-sm w-full text-center">
+      <div id="dialog-icon" class="text-5xl mb-2">💡</div>
+      <h4 id="dialog-title" class="text-lg font-bold text-gray-800 mb-2">タイトル</h4>
+      <p id="dialog-msg" class="text-gray-600 text-sm mb-6">メッセージ</p>
+      <div class="flex justify-center gap-3">
+        <button id="dialog-btn-cancel" onclick="closeCustomDialog()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2 px-4 rounded-xl hidden">キャンセル</button>
+        <button id="dialog-btn-ok" onclick="closeCustomDialog()" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-6 rounded-xl">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== 定数・初期設定 ====================
+    const PASS = "1234"; 
+    let currentPinInput = ""; 
+    let hasVoiceUnlocked = false; // 音声起動状態フラグ
+
+    // コピー対象となる項目の一時保存用（クリップボード状態）
+    let copiedItemBuffer = null;
+
+    // 内蔵簡易シンボルデータベース
+    const symbols = [
+      { name: "こくご", emoji: "📖", category: "subject" },
+      { name: "さんすう", emoji: "🔢", category: "subject" },
+      { name: "おんがく", emoji: "🎵", category: "subject" },
+      { name: "たいいく", emoji: "⚽", category: "subject" },
+      { name: "ずこう", emoji: "🎨", category: "subject" },
+      { name: "パソコン", emoji: "💻", category: "subject" },
+      { name: "えいご", emoji: "🗣️", category: "subject" },
+      { name: "せいかつ", emoji: "🌱", category: "subject" },
+      { name: "どくしょ", emoji: "📚", category: "subject" },
+      { name: "しごと", emoji: "🧩", category: "subject" },
+      
+      { name: "きゅうしょく", emoji: "🍱", category: "life" },
+      { name: "トイレ", emoji: "🚻", category: "life" },
+      { name: "スクールバス", emoji: "🚌", category: "life" },
+      { name: "かえり", emoji: "🏠", category: "life" },
+      { name: "あさの会", emoji: "☀️", category: "life" },
+      { name: "そうじ", emoji: "🧹", category: "life" },
+      { name: "てあらい", emoji: "🧼", category: "life" },
+      { name: "きがえ", emoji: "👕", category: "life" },
+      { name: "おひるね", emoji: "💤", category: "life" },
+      { name: "じどうしゃ", emoji: "🚗", category: "life" },
+      { name: "おべんとう", emoji: "🍙", category: "life" },
+      { name: "はみがき", emoji: "🪥", category: "life" },
+      
+      { name: "こうえん", emoji: "🌳", category: "activity" },
+      { name: "自由あそび", emoji: "🧸", category: "activity" },
+      { name: "おさんぽ", emoji: "🚶", category: "activity" },
+      { name: "たいこ", emoji: "🥁", category: "activity" },
+      { name: "プール", emoji: "🏊", category: "activity" },
+      { name: "おちゅうしゃ", emoji: "💉", category: "activity" },
+      { name: "けんこうしんだん", emoji: "🩺", category: "activity" },
+      { name: "お祝い・イベント", emoji: "🎉", category: "activity" },
+      { name: "やすみ", emoji: "🏠", category: "activity" },
+    ];
+
+    // 曜日情報
+    const daysConfig = [
+      { key: "Mon", label: "月曜日", theme: "day-mon", color: "text-red-500", weekIndex: 1 },
+      { key: "Tue", label: "火曜日", theme: "day-tue", color: "text-orange-500", weekIndex: 2 },
+      { key: "Wed", label: "水曜日", theme: "day-wed", color: "text-yellow-500", weekIndex: 3 },
+      { key: "Thu", label: "木曜日", theme: "day-thu", color: "text-green-500", weekIndex: 4 },
+      { key: "Fri", label: "金曜日", theme: "day-fri", color: "text-blue-500", weekIndex: 5 },
+    ];
+
+    // 初期用のデフォルトデータ
+    const defaultData = {
+      version: 4.2,
+      schedule: {
+        Mon: [
+          { title: "あさの会", symbol: "☀️", isImage: false, done: false },
+          { title: "こくご", symbol: "📖", isImage: false, done: false },
+          { title: "きゅうしょく", symbol: "🍱", isImage: false, done: false },
+          { title: "そうじ", symbol: "🧹", isImage: false, done: false },
+          { title: "かえり", symbol: "🏠", isImage: false, done: false }
+        ],
+        Tue: [
+          { title: "あさの会", symbol: "☀️", isImage: false, done: false },
+          { title: "おんがく", symbol: "🎵", isImage: false, done: false },
+          { title: "きゅうしょく", symbol: "🍱", isImage: false, done: false },
+          { title: "しごと", symbol: "🧩", isImage: false, done: false },
+          { title: "かえり", symbol: "🏠", isImage: false, done: false }
+        ],
+        Wed: [
+          { title: "あさの会", symbol: "☀️", isImage: false, done: false },
+          { title: "たいいく", symbol: "⚽", isImage: false, done: false },
+          { title: "きゅうしょく", symbol: "🍱", isImage: false, done: false },
+          { title: "こうえん", symbol: "🌳", isImage: false, done: false },
+          { title: "かえり", symbol: "🏠", isImage: false, done: false }
+        ],
+        Thu: [
+          { title: "あさの会", symbol: "☀️", isImage: false, done: false },
+          { title: "ずこう", symbol: "🎨", isImage: false, done: false },
+          { title: "きゅうしょく", symbol: "🍱", isImage: false, done: false },
+          { title: "パソコン", symbol: "💻", isImage: false, done: false },
+          { title: "かえり", symbol: "🏠", isImage: false, done: false }
+        ],
+        Fri: [
+          { title: "あさの会", symbol: "☀️", isImage: false, done: false },
+          { title: "せいかつ", symbol: "🌱", isImage: false, done: false },
+          { title: "きゅうしょく", symbol: "🍱", isImage: false, done: false },
+          { title: "自由あそび", symbol: "🧸", isImage: false, done: false },
+          { title: "スクールバス", symbol: "🚌", isImage: false, done: false }
+        ]
+      }
+    };
+
+    // グローバル状態のロード
+    let appData = JSON.parse(localStorage.getItem("calendar_v4_2")) || defaultData;
+    let editingData = null; 
+    let currentSelectTarget = null; 
+
+    // ドラッグ＆ドロップ管理用
+    let dragSourceDay = null;
+    let dragSourceIndex = null;
+
+    // ==================== 初期ロード処理 ====================
+    window.onload = function() {
+      // どこかをタッチしたら音声をアンロックするようにイベントを全身に登録
+      document.body.addEventListener("click", unlockVoiceAudio, { once: false });
+      document.body.addEventListener("touchstart", unlockVoiceAudio, { once: false });
+
+      // バージョンマイグレーション
+      if (!appData.version || appData.version < 4.2 || !appData.schedule) {
+        const oldData = JSON.parse(localStorage.getItem("calendar_v4_1")) || JSON.parse(localStorage.getItem("calendar_v4"));
+        if (oldData && oldData.schedule) {
+          appData = {
+            version: 4.2,
+            schedule: oldData.schedule
+          };
+          Object.keys(appData.schedule).forEach(k => {
+            appData.schedule[k].forEach(item => {
+              if (item.isImage === undefined) {
+                item.isImage = (typeof item.symbol === 'string' && item.symbol.startsWith('data:'));
+              }
+            });
+          });
+        } else {
+          appData = defaultData;
+        }
+        saveToStorage();
+      }
+      
+      updateTodayHeader();
+      renderCalendar();
+    };
+
+    function updateTodayHeader() {
+      const daysJp = ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"];
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const date = now.getDate();
+      const dayIndex = now.getDay();
+
+      document.getElementById("today-date-text").innerText = `${year}ねん ${month}がつ ${date}にち`;
+      document.getElementById("today-day-label").innerText = daysJp[dayIndex].substring(0, 1);
+    }
+
+    // セーフガード付きローカルストレージ書き込み
+    function saveToStorage() {
+      try {
+        localStorage.setItem("calendar_v4_2", JSON.stringify(appData));
+      } catch (e) {
+        console.error("Storage limit exceeded", e);
+        showCustomDialog(
+          "⚠️ ほぞんできません", 
+          "がぞうデータの容量が大きすぎて保存できませんでした。お手数ですが、登録する画像を少し減らすか、別の小さめの画像でお試しください。", 
+          "OK"
+        );
+      }
+    }
+
+    // ==================== 音声合成 ＆ モバイルアンロック機能 ====================
+    
+    // タブレットなどのブラウザにおける音声合成制限を解除するための関数
+    function unlockVoiceAudio() {
+      if (hasVoiceUnlocked) return;
+      
+      if ('speechSynthesis' in window) {
+        // 空白テキストを一瞬だけサイレント再生してブラウザのスピーカーを「起動」させる
+        const silentUtterance = new SpeechSynthesisUtterance("");
+        silentUtterance.volume = 0; // 無音
+        window.speechSynthesis.speak(silentUtterance);
+        
+        hasVoiceUnlocked = true;
+        
+        // アンロック完了バナーを隠す
+        const banner = document.getElementById("voice-unlock-banner");
+        if (banner) {
+          banner.style.opacity = "0";
+          setTimeout(() => banner.style.display = "none", 300);
+        }
+        
+        // 児童へ最初の挨拶
+        setTimeout(() => {
+          speakText("みとおしカレンダーへ ようこそ！よていをタッチしてね！");
+        }, 300);
+      }
+    }
+
+    // 聞き取りやすくチューニングされた優しい日本語音声合成
+    function speakText(text) {
+      if ('speechSynthesis' in window) {
+        // 再生中の音声を一度クリア（遅延詰まりを防止）
+        window.speechSynthesis.cancel();
+        
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'ja-JP';
+        utterance.rate = 0.85; // ★少しゆっくり：言葉を1音ずつはっきり聞き取りやすく
+        utterance.pitch = 1.35; // ★少し高め：児童が親しみやすい明るいハキハキしたトーン
+        utterance.volume = 1.0;  // 音量は最大
+        
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+
+    // シンボルレンダリング
+    function renderSymbolElement(item) {
+      if (item.isImage && item.symbol) {
+        return `<img src="${item.symbol}" alt="${item.title}" class="w-14 h-14 object-contain rounded-lg select-none pointer-events-none" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22100%22 height=%22100%22><text y=%220.9em%22 font-size=%2290%22>❓</text></svg>';">`;
+      } else {
+        return `<div class="text-5xl shrink-0 select-none">${item.symbol || '❓'}</div>`;
+      }
+    }
+
+    // カレンダーメイン画面の描画
+    function renderCalendar() {
+      const container = document.getElementById("week-container");
+      container.innerHTML = "";
+
+      const currentDayIndex = new Date().getDay();
+
+      daysConfig.forEach(day => {
+        const isToday = currentDayIndex === day.weekIndex;
+        const daySchedule = appData.schedule[day.key] || [];
+
+        const dayCard = document.createElement("div");
+        dayCard.className = `bg-white rounded-3xl shadow-md overflow-hidden flex flex-col transition-transform duration-200 ${day.theme} ${isToday ? 'today-active scale-[1.01] shadow-xl' : ''}`;
+
+        let headerHtml = `
+          <div class="px-5 py-3 flex justify-between items-center bg-gray-50/50 border-b">
+            <span class="text-2xl font-black ${day.color}">${day.label}</span>
+            ${isToday ? '<span class="bg-orange-500 text-white text-xs font-bold px-2 py-0.5 rounded-full animate-bounce">きょう</span>' : ''}
+          </div>
+        `;
+
+        let itemsHtml = `<div class="p-4 flex flex-col gap-3 flex-grow justify-start">`;
+        
+        if (daySchedule.length === 0) {
+          itemsHtml += `
+            <div class="text-center py-8 text-gray-400 text-sm">よていが ありません</div>
+          `;
+        } else {
+          daySchedule.forEach((item, index) => {
+            const isDone = item.done;
+            const symbolHtml = renderSymbolElement(item);
+            
+            itemsHtml += `
+              <div onclick="toggleItemDone('${day.key}', ${index}, '${item.title}')" 
+                   class="bg-white hover:bg-orange-50 active:scale-95 border-2 border-gray-100 rounded-2xl p-3 flex items-center gap-4 cursor-pointer transition-all relative ${isDone ? 'done-item' : ''}">
+                <div class="w-14 h-14 flex items-center justify-center shrink-0">
+                  ${symbolHtml}
+                </div>
+                <div class="flex-grow text-left">
+                  <div class="text-[10px] text-gray-400 font-bold">ステップ ${index + 1}</div>
+                  <div class="text-xl font-bold text-gray-800 break-all leading-snug">${item.title}</div>
+                </div>
+              </div>
+            `;
+          });
+        }
+        itemsHtml += `</div>`;
+
+        dayCard.innerHTML = headerHtml + itemsHtml;
+        container.appendChild(dayCard);
+      });
+    }
+
+    // ==================== 児童操作（タッチ読み上げ連動） ====================
+    function toggleItemDone(dayKey, index, title) {
+      // タッチされたらブラウザ制限を一度だけ自動でアンロック試行
+      unlockVoiceAudio();
+
+      const item = appData.schedule[dayKey][index];
+      item.done = !item.done;
+      saveToStorage();
+      renderCalendar();
+
+      // ★ タッチされた時の読み上げ演出
+      if (item.done) {
+        // 「できた！」の達成感を促すハッピーな読み上げ
+        speakText(`${title}、おわりました！よくがんばったね！`);
+      } else {
+        // もう一度やる、または選択した時の言葉
+        speakText(`もういっかい、${title}！がんばろう！`);
+      }
+    }
+
+    function resetAllDone() {
+      showCustomDialog(
+        "🔄 ぜんぶ もどす？",
+        "おわったマークを ぜんぶけして、あさの状態に もどします。いいですか？",
+        "はい",
+        "いいえ",
+        () => {
+          Object.keys(appData.schedule).forEach(dayKey => {
+            appData.schedule[dayKey].forEach(item => {
+              item.done = false;
+            });
+          });
+          saveToStorage();
+          renderCalendar();
+          speakText("ぜんぶ、はじめからやりなおします！きょうも、いっしょにがんばろうね！");
+        }
+      );
+    }
+
+    // ==================== 先生モード：認証 ====================
+    function openTeacherAuth() {
+      currentPinInput = "";
+      updatePinDisplay();
+      document.getElementById("auth-error-msg").classList.add("hidden");
+      document.getElementById("auth-modal").classList.remove("hidden");
+    }
+
+    function closeTeacherAuth() {
+      document.getElementById("auth-modal").classList.add("hidden");
+    }
+
+    function pressKey(num) {
+      if (currentPinInput.length < 4) {
+        currentPinInput += num;
+        updatePinDisplay();
+      }
+
+      if (currentPinInput.length === 4) {
+        if (currentPinInput === PASS) {
+          setTimeout(() => {
+            closeTeacherAuth();
+            openTeacherMode();
+          }, 200);
+        } else {
+          document.getElementById("auth-error-msg").classList.remove("hidden");
+          speakText("ちがうよ。もういちどいれてね。");
+          setTimeout(() => {
+            clearKeys();
+          }, 600);
+        }
+      }
+    }
+
+    function clearKeys() {
+      currentPinInput = "";
+      updatePinDisplay();
+      document.getElementById("auth-error-msg").classList.add("hidden");
+    }
+
+    function updatePinDisplay() {
+      for (let i = 1; i <= 4; i++) {
+        const span = document.getElementById(`pin-${i}`);
+        if (i <= currentPinInput.length) {
+          span.classList.remove("bg-gray-200");
+          span.classList.add("bg-orange-500");
+        } else {
+          span.classList.remove("bg-orange-500");
+          span.classList.add("bg-gray-200");
+        }
+      }
+    }
+
+    // ==================== 先生モード：編集 ====================
+    function openTeacherMode() {
+      editingData = JSON.parse(JSON.stringify(appData));
+      updateClipboardIndicator();
+      renderEditorForm();
+      document.getElementById("teacher-modal").classList.remove("hidden");
+    }
+
+    function closeTeacherMode() {
+      document.getElementById("teacher-modal").classList.add("hidden");
+      editingData = null;
+    }
+
+    function updateClipboardIndicator() {
+      const textSpan = document.getElementById("clipboard-status-text");
+      if (copiedItemBuffer) {
+        const icon = copiedItemBuffer.isImage ? "🖼️" : copiedItemBuffer.symbol;
+        textSpan.innerHTML = `<span class="bg-orange-100 text-orange-800 border border-orange-300 rounded px-2 py-0.5 font-bold">${icon} ${copiedItemBuffer.title}</span> がコピーされています。他の曜日に貼り付けできます。`;
+      } else {
+        textSpan.innerText = "なにもコピーされていません。各活動の「コピー」ボタンから記憶できます。";
+      }
+    }
+
+    function renderEditorForm() {
+      const formContainer = document.getElementById("editor-form-container");
+      formContainer.innerHTML = "";
+
+      daysConfig.forEach(day => {
+        const items = editingData.schedule[day.key] || [];
+
+        const daySection = document.createElement("div");
+        daySection.className = "bg-slate-50 border border-slate-200 rounded-2xl p-4 shadow-sm transition-all";
+        
+        daySection.setAttribute("data-day-zone", day.key);
+        daySection.addEventListener("dragover", handleDragOverZone);
+        daySection.addEventListener("dragleave", handleDragLeaveZone);
+        daySection.addEventListener("drop", (e) => handleDropOnZone(e, day.key));
+
+        let sectionHtml = `
+          <div class="flex flex-wrap justify-between items-center mb-3 border-b border-slate-200 pb-2 gap-2">
+            <h4 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="${day.color}">●</span> ${day.label} の時間割
+            </h4>
+            <div class="flex gap-2">
+              <button type="button" onclick="pasteCopiedItem('${day.key}')" 
+                      class="font-bold py-1 px-2.5 rounded-lg text-xs flex items-center gap-1 transition-all ${copiedItemBuffer ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-sm' : 'bg-gray-100 text-gray-300 cursor-not-allowed border'}"
+                      ${!copiedItemBuffer ? 'disabled' : ''} title="コピーした項目をここに追加します">
+                <i class="fa-solid fa-paste"></i><span>はりつけ</span>
+              </button>
+              
+              <button type="button" onclick="addScheduleItem('${day.key}')" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-1 px-3 rounded-lg text-xs flex items-center gap-1 shadow-sm">
+                <i class="fa-solid fa-plus"></i><span>活動をふやす</span>
+              </button>
+            </div>
+          </div>
+          <div id="editor-list-${day.key}" class="space-y-3 min-h-[50px] transition-all">
+        `;
+
+        if (items.length === 0) {
+          sectionHtml += `
+            <p class="text-xs text-gray-400 py-4 text-center border-2 border-dashed border-gray-200 rounded-xl bg-gray-50/50">活動がありません。ドラッグして持ってくるか、ふやしてください。</p>
+          `;
+        } else {
+          items.forEach((item, idx) => {
+            let previewHtml = "";
+            if (item.isImage && item.symbol) {
+              previewHtml = `<img src="${item.symbol}" class="w-10 h-10 object-contain rounded" alt="">`;
+            } else {
+              previewHtml = `<span class="text-3xl">${item.symbol || '❓'}</span>`;
+            }
+
+            sectionHtml += `
+              <div class="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow relative"
+                   draggable="true"
+                   ondragstart="handleDragStart(event, '${day.key}', ${idx})"
+                   ondragend="handleDragEnd(event)">
+                
+                <span class="text-xs font-bold text-gray-400 w-5 text-center shrink-0 cursor-move" title="ドラッグして並び替え・曜日移動"><i class="fa-solid fa-grip-vertical"></i></span>
+                <span class="text-xs font-bold text-gray-400 w-5 text-center shrink-0">${idx + 1}</span>
+                
+                <!-- シンボル変更 -->
+                <button type="button" onclick="openLibrary('${day.key}', ${idx})" class="w-12 h-12 bg-gray-50 border hover:bg-orange-50 rounded-xl flex items-center justify-center transition-colors shrink-0 overflow-hidden" title="シンボルをえらぶ">
+                  ${previewHtml}
+                </button>
+
+                <!-- 活動名入力 -->
+                <input type="text" value="${item.title}" oninput="updateEditingItemTitle('${day.key}', ${idx}, this.value)" 
+                       placeholder="こくご" class="flex-grow border rounded-lg px-2.5 py-1.5 text-base focus:ring-2 focus:ring-orange-500 focus:outline-none">
+
+                <!-- 各種操作ボタン類 -->
+                <div class="flex gap-1 shrink-0">
+                  <button type="button" onclick="copyItemToBuffer('${day.key}', ${idx})" class="text-orange-500 hover:text-orange-700 hover:bg-orange-50 p-2 rounded-lg text-sm" title="この項目をコピー">
+                    <i class="fa-solid fa-copy"></i>
+                  </button>
+
+                  <button type="button" onclick="moveItem('${day.key}', ${idx}, -1)" ${idx === 0 ? 'disabled class="text-gray-200 cursor-not-allowed p-2"' : 'class="text-gray-500 hover:text-gray-800 p-2"'} title="上へ">
+                    <i class="fa-solid fa-chevron-up text-xs"></i>
+                  </button>
+
+                  <button type="button" onclick="moveItem('${day.key}', ${idx}, 1)" ${idx === items.length - 1 ? 'disabled class="text-gray-200 cursor-not-allowed p-2"' : 'class="text-gray-500 hover:text-gray-800 p-2"'} title="下へ">
+                    <i class="fa-solid fa-chevron-down text-xs"></i>
+                  </button>
+
+                  <button type="button" onclick="deleteScheduleItem('${day.key}', ${idx})" class="text-red-500 hover:text-red-700 p-2" title="削除">
+                    <i class="fa-solid fa-trash-can"></i>
+                  </button>
+                </div>
+
+                <div class="text-gray-300 pr-1 cursor-grab select-none pointer-events-none text-sm">
+                  <i class="fa-solid fa-bars"></i>
+                </div>
+              </div>
+            `;
+          });
+        }
+
+        sectionHtml += `</div>`;
+        daySection.innerHTML = sectionHtml;
+        formContainer.appendChild(daySection);
+      });
+    }
+
+    // ==================== コピー ＆ 貼り付け機能の実装 ====================
+    function copyItemToBuffer(dayKey, index) {
+      const sourceItem = editingData.schedule[dayKey][index];
+      copiedItemBuffer = JSON.parse(JSON.stringify(sourceItem));
+      copiedItemBuffer.done = false;
+
+      updateClipboardIndicator();
+      renderEditorForm();
+      speakText(`${sourceItem.title}をコピーしました`);
+    }
+
+    function pasteCopiedItem(dayKey) {
+      if (!copiedItemBuffer) return;
+
+      if (!editingData.schedule[dayKey]) {
+        editingData.schedule[dayKey] = [];
+      }
+
+      const newItem = JSON.parse(JSON.stringify(copiedItemBuffer));
+      editingData.schedule[dayKey].push(newItem);
+
+      renderEditorForm();
+      speakText(`${newItem.title}を貼り付けました`);
+    }
+
+    // ==================== ドラッグ＆ドロップ並び替え・曜日間移動の実装 ====================
+    function handleDragStart(e, dayKey, index) {
+      if (
+        e.target.tagName === 'INPUT' || 
+        e.target.tagName === 'BUTTON' || 
+        e.target.closest('button') || 
+        e.target.closest('input')
+      ) {
+        e.preventDefault();
+        return;
+      }
+      dragSourceDay = dayKey;
+      dragSourceIndex = index;
+      
+      e.currentTarget.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", `${dayKey}:${index}`);
+    }
+
+    function handleDragEnd(e) {
+      e.currentTarget.classList.remove("dragging");
+      document.querySelectorAll("[data-day-zone]").forEach(el => {
+        el.classList.remove("drag-over-zone");
+      });
+    }
+
+    function handleDragOverZone(e) {
+      e.preventDefault();
+      e.currentTarget.classList.add("drag-over-zone");
+    }
+
+    function handleDragLeaveZone(e) {
+      e.currentTarget.classList.remove("drag-over-zone");
+    }
+
+    function handleDropOnZone(e, targetDay) {
+      e.preventDefault();
+      e.currentTarget.classList.remove("drag-over-zone");
+
+      if (dragSourceDay === null || dragSourceIndex === null) return;
+
+      const sourceItems = editingData.schedule[dragSourceDay];
+      if (!sourceItems) return;
+
+      const [draggedItem] = sourceItems.splice(dragSourceIndex, 1);
+
+      if (draggedItem) {
+        if (!editingData.schedule[targetDay]) {
+          editingData.schedule[targetDay] = [];
+        }
+        editingData.schedule[targetDay].push(draggedItem);
+        
+        renderEditorForm();
+        speakText(`${draggedItem.title}を移動しました`);
+      }
+
+      dragSourceDay = null;
+      dragSourceIndex = null;
+    }
+
+    // ==================== その他の編集操作 ====================
+    function addScheduleItem(dayKey) {
+      if (!editingData.schedule[dayKey]) {
+        editingData.schedule[dayKey] = [];
+      }
+      editingData.schedule[dayKey].push({
+        title: "新しい活動",
+        symbol: "🧩",
+        isImage: false,
+        done: false
+      });
+      renderEditorForm();
+    }
+
+    function deleteScheduleItem(dayKey, index) {
+      if (editingData.schedule[dayKey]) {
+        editingData.schedule[dayKey].splice(index, 1);
+        renderEditorForm();
+      }
+    }
+
+    function updateEditingItemTitle(dayKey, index, value) {
+      if (editingData.schedule[dayKey] && editingData.schedule[dayKey][index]) {
+        editingData.schedule[dayKey][index].title = value;
+      }
+    }
+
+    function moveItem(dayKey, index, direction) {
+      const items = editingData.schedule[dayKey];
+      if (!items) return;
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= items.length) return;
+
+      const temp = items[index];
+      items[index] = items[targetIndex];
+      items[targetIndex] = temp;
+
+      renderEditorForm();
+    }
+
+    // 保存して閉じる
+    function saveAndClose() {
+      if (!editingData) {
+        closeTeacherMode();
+        return;
+      }
+      appData = JSON.parse(JSON.stringify(editingData));
+      
+      saveToStorage();
+      
+      renderCalendar();
+      closeTeacherMode();
+      
+      showCustomDialog("💾 ほぞんしました", "あたらしい時間割を カレンダーに 反映したよ！", "OK");
+      speakText("カレンダーを新しくしました！確認してね！");
+    }
+
+    // ==================== ドロップス等の独自画像選択＆超軽量圧縮処理 ====================
+    function handleDropsImageSelect(event) {
+      const file = event.target.files[0];
+      if (!file || !currentSelectTarget) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const img = new Image();
+        img.onload = function() {
+          const maxDim = 160;
+          let width = img.width;
+          let height = img.height;
+          
+          if (width > height) {
+            if (width > maxDim) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            }
+          } else {
+            if (height > maxDim) {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const compressedBase64 = canvas.toDataURL("image/png");
+
+          const { dayKey, index } = currentSelectTarget;
+
+          if (editingData.schedule[dayKey] && editingData.schedule[dayKey][index]) {
+            editingData.schedule[dayKey][index].symbol = compressedBase64;
+            editingData.schedule[dayKey][index].isImage = true;
+
+            const defaultName = file.name.split('.').slice(0, -1).join('.');
+            if (editingData.schedule[dayKey][index].title === "新しい活動" || editingData.schedule[dayKey][index].title === "") {
+              editingData.schedule[dayKey][index].title = defaultName;
+            }
+
+            renderEditorForm();
+            closeLibrary();
+            speakText("画像を登録しました");
+          }
+        };
+        img.src = evt.target.result;
+      };
+      reader.readAsDataURL(file);
+      event.target.value = "";
+    }
+
+    // ==================== 内蔵絵文字ライブラリの操作 ====================
+    function openLibrary(dayKey, index) {
+      currentSelectTarget = { dayKey, index };
+      const item = editingData.schedule[dayKey][index];
+      const config = daysConfig.find(d => d.key === dayKey);
+
+      document.getElementById("library-target-title").innerText = `${config.label} の ${index + 1}番目の活動 「${item.title}」`;
+      
+      switchCategory('all');
+      document.getElementById("library-modal").classList.remove("hidden");
+    }
+
+    function closeLibrary() {
+      document.getElementById("library-modal").classList.add("hidden");
+      currentSelectTarget = null;
+    }
+
+    function switchCategory(category) {
+      const tabs = ["all", "subject", "life", "activity"];
+      tabs.forEach(tab => {
+        const btn = document.getElementById(`tab-${tab}`);
+        if (tab === category) {
+          btn.className = "bg-orange-500 text-white text-xs font-bold py-1.5 px-4 rounded-full shrink-0 transition-colors shadow-md shadow-orange-100";
+        } else {
+          btn.className = "bg-gray-100 text-gray-700 text-xs font-bold py-1.5 px-4 rounded-full shrink-0 hover:bg-gray-200 transition-colors";
+        }
+      });
+
+      const grid = document.getElementById("library-grid");
+      grid.innerHTML = "";
+
+      const filtered = category === "all" ? symbols : symbols.filter(s => s.category === category);
+
+      filtered.forEach(s => {
+        const itemEl = document.createElement("button");
+        itemEl.type = "button";
+        itemEl.className = "bg-gray-50 border hover:bg-orange-50 border-gray-200 rounded-2xl p-3 flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 text-center";
+        itemEl.onclick = () => selectEmojiSymbol(s.emoji, s.name);
+
+        itemEl.innerHTML = `
+          <span class="text-4xl select-none">${s.emoji}</span>
+          <span class="text-xs font-bold text-gray-700 break-all leading-tight">${s.name}</span>
+        `;
+        grid.appendChild(itemEl);
+      });
+    }
+
+    function selectEmojiSymbol(emoji, name) {
+      if (!currentSelectTarget) return;
+
+      const { dayKey, index } = currentSelectTarget;
+      if (editingData.schedule[dayKey] && editingData.schedule[dayKey][index]) {
+        editingData.schedule[dayKey][index].symbol = emoji;
+        editingData.schedule[dayKey][index].isImage = false;
+
+        if (editingData.schedule[dayKey][index].title === "新しい活動" || editingData.schedule[dayKey][index].title === "") {
+          editingData.schedule[dayKey][index].title = name;
+        }
+
+        renderEditorForm();
+        closeLibrary();
+      }
+    }
+
+    // ==================== データバックアップ管理 ====================
+    function exportData() {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "見通しカレンダー_バックアップ.json";
+      a.click();
+    }
+
+    function importData(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const imported = JSON.parse(evt.target.result);
+          if (imported.schedule && typeof imported.schedule === "object") {
+            appData = imported;
+            if (!appData.version) appData.version = 4.2;
+            Object.keys(appData.schedule).forEach(k => {
+              appData.schedule[k].forEach(item => {
+                if (item.isImage === undefined) {
+                  item.isImage = (typeof item.symbol === 'string' && item.symbol.startsWith('data:'));
+                }
+              });
+            });
+
+            saveToStorage();
+            
+            editingData = JSON.parse(JSON.stringify(appData));
+            renderEditorForm();
+            renderCalendar();
+
+            showCustomDialog("✅ よみこみ完了", "時間割データの読み込みに成功しました！画像も復元されました。", "OK");
+            speakText("データのよみこみが終わりました！");
+          } else {
+            showCustomDialog("⚠️ エラー", "データの構造が正しくありません。", "OK");
+          }
+        } catch (err) {
+          showCustomDialog("⚠️ エラー", "ファイルを正しく解析できませんでした。", "OK");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    }
+
+    function confirmReset() {
+      showCustomDialog(
+        "🚨 しょきかしますか？",
+        "登録したオリジナルの画像や時間割がすべてきえ、最初の見本に戻ります。本当によろしいですか？",
+        "リセットする",
+        "やめる",
+        () => {
+          appData = JSON.parse(JSON.stringify(defaultData));
+          saveToStorage();
+          editingData = JSON.parse(JSON.stringify(appData));
+          renderEditorForm();
+          renderCalendar();
+          showCustomDialog("🔄 完了", "しょき状態に もどしました。", "OK");
+          speakText("カレンダーをしょきかしました。");
+        }
+      );
+    }
+
+    // ==================== カスタムダイアログ ====================
+    let onDialogConfirmCallback = null;
+
+    function showCustomDialog(title, message, okText = "OK", cancelText = "", onConfirm = null) {
+      document.getElementById("dialog-title").innerText = title;
+      document.getElementById("dialog-msg").innerText = message;
+      
+      const okBtn = document.getElementById("dialog-btn-ok");
+      const cancelBtn = document.getElementById("dialog-btn-cancel");
+
+      okBtn.innerText = okText;
+      onDialogConfirmCallback = onConfirm;
+
+      if (cancelText) {
+        cancelBtn.innerText = cancelText;
+        cancelBtn.classList.remove("hidden");
+      } else {
+        cancelBtn.classList.add("hidden");
+      }
+
+      document.getElementById("custom-dialog").classList.remove("hidden");
+    }
+
+    function closeCustomDialog() {
+      document.getElementById("custom-dialog").classList.add("hidden");
+    }
+
+    document.getElementById("dialog-btn-ok").addEventListener("click", () => {
+      closeCustomDialog();
+      if (onDialogConfirmCallback) {
+        onDialogConfirmCallback();
+        onDialogConfirmCallback = null;
+      }
+    });
+  </script>
+</body>
+</html>
