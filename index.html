@@ -1,9 +1,10 @@
+```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>見通しカレンダー Ver.4.4 (長押しガード搭載版)</title>
+  <title>見通しカレンダー Ver.4.5 (二重発火防止・音声最適化版)</title>
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- FontAwesome for standard UI icons -->
@@ -93,7 +94,7 @@
       <div class="text-4xl">🗓️</div>
       <div>
         <h1 class="text-2xl font-bold text-gray-800">みとおしカレンダー</h1>
-        <p class="text-xs text-gray-500">きょうの よていが すぐわかるよ </p>
+        <p class="text-xs text-gray-500">きょうの よていが すぐわかるよ (誤タップ防止ロック機能)</p>
       </div>
     </div>
     <div class="flex gap-2">
@@ -400,6 +401,13 @@
     let dragSourceDay = null;
     let dragSourceIndex = null;
 
+    // 二重タッチ・クリックイベントのチャタリング防止用変数
+    let lastTapTime = 0; 
+
+    // 同一カード連打制御用の変数
+    let lastTappedCardId = "";
+    let continuousTapCount = 0;
+
     // ==================== 初期ロード処理 ====================
     window.onload = function() {
       // どこかをタッチしたら音声をアンロックするようにイベントを全身に登録
@@ -429,7 +437,7 @@
       
       updateTodayHeader();
       renderCalendar();
-      setupTeacherHoldButton(); // ★長押しボタンのバインド
+      setupTeacherHoldButton(); // 長押しボタンのバインド
     };
 
     function updateTodayHeader() {
@@ -464,37 +472,32 @@
       const progressArc = document.getElementById("hold-progress-arc");
       
       let holdTimer = null;
-      let progressVal = 100; // SVGの offset (100 = 0%, 0 = 100%)
-      const totalHoldTime = 1500; // 1.5秒（1500ミリ秒）長押しでアンロック
-      const intervalTick = 50; // 50msごとにゲージ更新
+      let progressVal = 100; 
+      const totalHoldTime = 1500; 
+      const intervalTick = 50; 
       const step = (intervalTick / totalHoldTime) * 100;
 
-      // ホールド（長押し）開始
       function startHold(e) {
         e.preventDefault();
-        unlockVoiceAudio(); // 読み上げ用の音声トリガー
+        unlockVoiceAudio(); 
         
-        // すでにタイマーがあれば一旦クリア
         if (holdTimer) clearInterval(holdTimer);
 
         progressVal = 100;
         progressArc.setAttribute("stroke-dashoffset", progressVal);
-        btn.classList.add("holding-active"); // ブルブルアニメーション開始
+        btn.classList.add("holding-active"); 
         
         holdTimer = setInterval(() => {
           progressVal -= step;
           if (progressVal <= 0) {
-            // 長押し成功！
             progressVal = 0;
             progressArc.setAttribute("stroke-dashoffset", progressVal);
             clearInterval(holdTimer);
             holdTimer = null;
             
-            // 成功時の演出（ピピッと音＆バイブレーション）
             if ('vibrate' in navigator) navigator.vibrate(100);
             speakText("せんせいモード、ひらきます！");
             
-            // 押し終えた後のクリーンアップ後に起動
             resetHoldState();
             openTeacherAuth();
           } else {
@@ -503,7 +506,6 @@
         }, intervalTick);
       }
 
-      // ホールド中止
       function cancelHold() {
         if (holdTimer) {
           clearInterval(holdTimer);
@@ -518,7 +520,6 @@
         progressArc.setAttribute("stroke-dashoffset", progressVal);
       }
 
-      // PC・スマホ共通イベントバインド
       btn.addEventListener("mousedown", startHold);
       btn.addEventListener("touchstart", startHold, { passive: false });
       
@@ -627,19 +628,44 @@
       });
     }
 
-    // ==================== 児童操作 ====================
+    // ==================== 児童操作（タッチ読み上げ連動） ====================
     function toggleItemDone(dayKey, index, title) {
-      unlockVoiceAudio();
+      // 1. チャタリング（二重発火）防止処理
+      const now = Date.now();
+      if (now - lastTapTime < 350) {
+        // 前回のタップから350ミリ秒未満でのイベント（ゴーストクリック）は、完全に無視してスキップ
+        return; 
+      }
+      lastTapTime = now;
 
+      unlockVoiceAudio(); // 音声アンロック
+
+      // 2. 「おわり」状態のトグル切り替え
       const item = appData.schedule[dayKey][index];
       item.done = !item.done;
       saveToStorage();
       renderCalendar();
 
-      if (item.done) {
-        speakText(`${title}、おわりました！よくがんばったね！`);
+      // 3. 連打チェックと読み上げロジック
+      const currentCardId = `${dayKey}_${index}`;
+      
+      if (lastTappedCardId === currentCardId) {
+        // 同じカードが連打されたらカウントを増やす
+        continuousTapCount++;
       } else {
-        speakText(`もういっかい、${title}！がんばろう！`);
+        // 別のカードがタップされたらリセット
+        lastTappedCardId = currentCardId;
+        continuousTapCount = 1;
+      }
+
+      // 4. 音声発声条件
+      if (continuousTapCount >= 3) {
+        // ★ 3回以上連続で連打された場合：「がんばりましょう」
+        speakText("がんばりましょう！");
+        continuousTapCount = 0; // カウンターをリセット
+      } else {
+        // ★ 1回目、2回目のタップ：「活動名（教科名）」を1回だけ発声する
+        speakText(title);
       }
     }
 
@@ -1200,3 +1226,5 @@
   </script>
 </body>
 </html>
+
+```
