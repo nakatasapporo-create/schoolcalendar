@@ -1,10 +1,9 @@
-```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>見通しカレンダー Ver.4.5 (二重発火防止・音声最適化版)</title>
+  <title>見通しカレンダー Ver.4.6 (曜日おしゃべり・音声最適化版)</title>
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- FontAwesome for standard UI icons -->
@@ -130,7 +129,7 @@
         </div>
         <div>
           <h2 id="today-date-text" class="text-xl font-bold">2026ねん --がつ --にち</h2>
-          <p class="text-sm text-emerald-100 mt-0.5">カードをぽちっと おすと、こえで おしえてくれるよ！</p>
+          <p class="text-sm text-emerald-100 mt-0.5">カードやうえの「ようび」をぽちっと おすと、こえで おしえてくれるよ！</p>
         </div>
       </div>
       <div class="flex gap-2">
@@ -575,6 +574,42 @@
       }
     }
 
+    // ==================== 曜日クリック時の相対日程の音声読み上げ ====================
+    function speakDayRelative(dayKey, targetWeekIndex, dayLabel) {
+      const now = Date.now();
+      if (now - lastTapTime < 350) {
+        return; 
+      }
+      lastTapTime = now;
+
+      unlockVoiceAudio();
+
+      const currentDayOfWeek = new Date().getDay(); // 0(日) 〜 6(土)
+      const diff = targetWeekIndex - currentDayOfWeek;
+
+      // 今日から見た日程の日本語対応辞書
+      const relativeDays = {
+        '-2': 'おととい',
+        '-1': 'きのう',
+        '0': 'きょう',
+        '1': 'あした',
+        '2': 'あさって',
+        '3': 'しあさって'
+      };
+
+      const relativeWord = relativeDays[diff];
+      let textToSpeak = "";
+      
+      if (relativeWord) {
+        // 例: 「あした、火曜日！」のように親しみやすく曜日名とセットで読み上げる
+        textToSpeak = `${relativeWord}、${dayLabel}`;
+      } else {
+        textToSpeak = dayLabel;
+      }
+
+      speakText(textToSpeak);
+    }
+
     // カレンダーメイン画面の描画
     function renderCalendar() {
       const container = document.getElementById("week-container");
@@ -589,9 +624,15 @@
         const dayCard = document.createElement("div");
         dayCard.className = `bg-white rounded-3xl shadow-md overflow-hidden flex flex-col transition-transform duration-200 ${day.theme} ${isToday ? 'today-active scale-[1.01] shadow-xl' : ''}`;
 
+        // 曜日ヘッダー部分をクリック可能（cursor-pointer）に設定し、クリックイベントを付与
         let headerHtml = `
-          <div class="px-5 py-3 flex justify-between items-center bg-gray-50/50 border-b">
-            <span class="text-2xl font-black ${day.color}">${day.label}</span>
+          <div onclick="speakDayRelative('${day.key}', ${day.weekIndex}, '${day.label}')"
+               class="px-5 py-3 flex justify-between items-center bg-gray-50/50 hover:bg-orange-50/50 cursor-pointer border-b transition-colors select-none"
+               title="この曜日がいつか、こえで教えてくれるよ！">
+            <span class="text-2xl font-black ${day.color} flex items-center gap-1.5">
+              <span>${day.label}</span>
+              <span class="text-xs text-gray-400 font-normal"><i class="fa-solid fa-volume-high"></i></span>
+            </span>
             ${isToday ? '<span class="bg-orange-500 text-white text-xs font-bold px-2 py-0.5 rounded-full animate-bounce">きょう</span>' : ''}
           </div>
         `;
@@ -633,7 +674,6 @@
       // 1. チャタリング（二重発火）防止処理
       const now = Date.now();
       if (now - lastTapTime < 350) {
-        // 前回のタップから350ミリ秒未満でのイベント（ゴーストクリック）は、完全に無視してスキップ
         return; 
       }
       lastTapTime = now;
@@ -650,21 +690,17 @@
       const currentCardId = `${dayKey}_${index}`;
       
       if (lastTappedCardId === currentCardId) {
-        // 同じカードが連打されたらカウントを増やす
         continuousTapCount++;
       } else {
-        // 別のカードがタップされたらリセット
         lastTappedCardId = currentCardId;
         continuousTapCount = 1;
       }
 
       // 4. 音声発声条件
       if (continuousTapCount >= 3) {
-        // ★ 3回以上連続で連打された場合：「がんばりましょう」
         speakText("がんばりましょう！");
         continuousTapCount = 0; // カウンターをリセット
       } else {
-        // ★ 1回目、2回目のタップ：「活動名（教科名）」を1回だけ発声する
         speakText(title);
       }
     }
@@ -1226,5 +1262,3 @@
   </script>
 </body>
 </html>
-
-```
